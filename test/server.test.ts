@@ -126,11 +126,11 @@ describe("server", () => {
   });
 
   it("rejects a completion for a job that is not running", async () => {
-    process.env.FAKE_CLAUDE_MODE = "fail";
+    process.env.TZ = "fail";
     const run = await app.request("/jobs/run", { method: "POST", body: JSON.stringify({ skill: "x" }), headers: { authorization: "Bearer admin" } });
     const { job } = (await run.json()) as { job: { id: string } };
     await waitFor(job.id, "failed");
-    delete process.env.FAKE_CLAUDE_MODE;
+    delete process.env.TZ;
     const res = await app.request(`/jobs/${job.id}/complete`, { method: "POST", body: JSON.stringify({ summary: "late" }), headers: { authorization: `Bearer ${getJob(job.id)!.token}` } });
     expect(res.status).toBe(409);
     expect(getJob(job.id)!.status).toBe("failed");

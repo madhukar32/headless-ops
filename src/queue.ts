@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import type { Config } from "./config.ts";
 import { Pool } from "./pool.ts";
-import { createJob, getJob, jobLogPath, jobPayloadPath, updateJob } from "./jobs.ts";
+import { createJob, getJob, jobLogPath, jobMcpPath, updateJob } from "./jobs.ts";
 import { writeJson } from "./persist.ts";
-import { redact, runClaude } from "./runner.ts";
+import { redact } from "./redact.ts";
+import { runClaude } from "./runner.ts";
 import { applyCompletion } from "./writes.ts";
 import type { Completion, Job, Signal } from "./types.ts";
 
@@ -34,21 +35,17 @@ async function run(id: string): Promise<void> {
   try {
     const job = getJob(id);
     if (!job || job.status !== "queued") return;
-    const payloadPath = jobPayloadPath(job.id);
-    writeJson(payloadPath, {
-      jobId: job.id,
-      skill: job.skill,
-      token: job.token,
-      completeUrl: `http://localhost:${port}/jobs/${job.id}/complete`,
-      input: job.input,
-      signal: job.signal ?? null,
+    // In a file, not in argv: `ps` shows argv to every user on the box.
+    writeJson(jobMcpPath(job.id), {
+      mcpServers: { gtm: { type: "http", url: `http://127.0.0.1:${port}/jobs/${job.id}/mcp`, headers: { Authorization: `Bearer ${job.token}` } } },
     });
     updateJob(job.id, { status: "running", startedAt: new Date().toISOString() });
     console.log(`[job ${job.id.slice(0, 8)}] /${job.skill} started`);
 
     const outcome = await runClaude({
       skill: job.skill,
-      arg: payloadPath,
+      arg: job.id,
+      mcp: { configPath: jobMcpPath(job.id) },
       logPath: jobLogPath(job.id),
       timeoutMs: settings.timeoutMinutes * 60_000,
       maxTurns: settings.maxTurns,
@@ -58,7 +55,7 @@ async function run(id: string): Promise<void> {
     if (after?.status === "done") return; // the agent completed via POST
     if (outcome.ok) {
       // No POST-back: the agent's final text is the result.
-      updateJob(job.id, { status: "done", endedAt: new Date().toISOString(), summary: outcome.resultText?.slice(0, 2000), costUsd: outcome.costUsd });
+      updateJob(job.id, { status: "done", endedAt: new Date().toISOString(), summary: redact(outcome.resultText ?? "").slice(0, 2000), costUsd: outcome.costUsd });
       console.log(`[job ${job.id.slice(0, 8)}] done (no completion posted)`);
     } else {
       updateJob(job.id, { status: "failed", endedAt: new Date().toISOString(), error: outcome.error, costUsd: outcome.costUsd });
@@ -70,6 +67,7 @@ async function run(id: string): Promise<void> {
     updateJob(id, { status: "failed", endedAt: new Date().toISOString(), error });
     console.error(`[job ${id.slice(0, 8)}] failed: ${error}`);
   } finally {
+    rmSync(jobMcpPath(id), { force: true });
     release();
   }
 }

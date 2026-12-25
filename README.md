@@ -16,9 +16,9 @@ Plus **writes**: thin adapters for a CRM (Attio) and Slack. A human approves bef
 You need Node 20.12+, pnpm, and the [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) logged in.
 
 ```sh
-git clone https://github.com/asteroidai/headless-ops && cd headless-ops
+git clone https://github.com/madhukar32/headless-ops && cd headless-ops
 pnpm install
-cp .env.example .env         # set CALCOM_WEBHOOK_SECRET (any string) and ADMIN_TOKEN (openssl rand -hex 16)
+cp .env.example .env         # set CALCOM_WEBHOOK_SECRET (any string) and ADMIN_TOKEN (openssl rand -hex 32)
 pnpm gtm doctor              # node, claude, .env, config
 pnpm dev                     # http://localhost:5005
 ```
@@ -26,10 +26,10 @@ pnpm dev                     # http://localhost:5005
 In another terminal, expose the port:
 
 ```sh
-cloudflared tunnel --url http://localhost:5005   # or: ngrok http 5005
+cloudflared tunnel --url http://127.0.0.1:5005   # or: ngrok http 5005
 ```
 
-The tunnel exposes the whole server. `ADMIN_TOKEN` guards every route except `/webhooks/*` and `/healthz`, so set it before you open one.
+The tunnel exposes the whole server. `ADMIN_TOKEN` guards every route except `/webhooks/*` and `/healthz`, and the server does not start without it.
 
 In Cal.com: Settings, Developer, Webhooks, New. Subscriber URL `https://<your-tunnel>/webhooks/cal-com`, trigger "Booking created", secret = your `CALCOM_WEBHOOK_SECRET`. Book a test slot.
 
@@ -90,7 +90,7 @@ Each folder has a manifest, the code, a recorded fixture and a test. See `integr
 | `setup` | you, in Claude Code | walks you through setup |
 | `new-integration` | you, in Claude Code | scaffolds an integration |
 
-A skill reads a payload file (`jobId`, `token`, `completeUrl`, `input`, `signal`), does its work, and POSTs:
+A skill calls `get_job`, does its work, and calls `complete`:
 
 ```json
 { "summary": "one line",
@@ -98,7 +98,7 @@ A skill reads a payload file (`jobId`, `token`, `completeUrl`, `input`, `signal`
   "drafts": [{ "kind": "email", "to": "...", "subject": "...", "body": "..." }] }
 ```
 
-The server applies the writes and keeps the drafts. Skills read tools with `pnpm gtm tool <integration> <action> '<json>'`.
+The server applies the writes and keeps the drafts. Skills read through the `lookup` tool. By hand, use `pnpm gtm tool <integration> <action> '<json>'`.
 
 ## ICP cards
 
@@ -110,7 +110,18 @@ Headless runs use the Claude Code CLI. It runs on a Claude subscription (`claude
 
 Headless runs have no MCP OAuth sessions. Writes go through the server's adapters with API keys.
 
-Headless runs pass `--dangerously-skip-permissions`. The agent can run any command in the repo, where `.env` lives. Run it on a machine, and under a user account, that you trust with those keys.
+## Security
+
+Strangers write the text the agent reads: booking notes, bios, posts, web pages. Assume one of them will hijack a run.
+
+- **The agent has no shell, no file access and no web fetch.** It gets web search and five server tools over MCP: `get_job`, `icp_cards`, `recent_signals`, `lookup`, `complete`. A per-job token opens them, only while the job runs.
+- **The agent never holds your keys.** Its environment has its Claude login and nothing else from `.env`. The server makes the API calls.
+- **Writes are narrow.** Slack posts go to `SLACK_CHANNEL` or a channel in `settings.slack.allowed_channels`. Attio upserts fill blanks and keep existing values, unless `settings.attio.overwrite` is true. A completion holds at most 10 writes.
+- **The server listens on 127.0.0.1** and refuses to start without `ADMIN_TOKEN`. It refuses cross-site browser requests.
+- **Webhooks** drop repeats for a week and stop at `webhooks.max_per_hour` per source.
+- **`data/`** is readable by the owner only. Logs redact known keys.
+
+What is left: a hijacked run can still put false text or links in a brief, a draft or a CRM note, add records, and leak what it looked up through a search query. Read briefs as you would read mail from a stranger. For a second wall, run the server under its own user account (see `docs/deploy-mac-mini.md`).
 
 ## HTTP API
 
@@ -118,6 +129,7 @@ Headless runs pass `--dangerously-skip-permissions`. The agent can run any comma
 POST /webhooks/:source          signal in (verified by the integration)
 GET  /jobs, /jobs/:id, /jobs/:id/log                       admin
 POST /jobs/run                  {skill, input}            admin
+POST /jobs/:id/mcp              the agent's tools         job token
 POST /jobs/:id/complete         the agent's result        job token
 POST /pulls/:name/run           run a pull now            admin
 POST /schedules/:name/run       run a schedule now        admin
@@ -128,7 +140,7 @@ GET  /admin/claude-auth         probe; POST {token} rotates it   admin
 GET  /                          dashboard                 admin
 ```
 
-When `ADMIN_TOKEN` is set, every route marked admin needs it: `Authorization: Bearer $ADMIN_TOKEN`, or HTTP Basic with the token as the password (a browser asks for it). `pnpm gtm` reads it from `.env`. Webhooks verify their own secret; a completion needs its job token. In production also put the dashboard behind Cloudflare Access and expose only `/webhooks/*` publicly. See `docs/deploy-mac-mini.md`.
+Every route marked admin needs `ADMIN_TOKEN`: `Authorization: Bearer $ADMIN_TOKEN`, or HTTP Basic with the token as the password (a browser asks for it). `pnpm gtm` reads it from `.env`. Webhooks verify their own secret; a completion needs its job token. In production also put the dashboard behind Cloudflare Access and expose only `/webhooks/*` publicly. See `docs/deploy-mac-mini.md`.
 
 ## Develop
 

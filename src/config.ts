@@ -14,6 +14,9 @@ export interface Schedule {
 
 export interface Config {
   port: number;
+  /** Address to listen on. Loopback unless you say otherwise. */
+  host: string;
+  webhooks: { maxPerHour: number };
   claude: { concurrency: number; timeoutMinutes: number; maxTurns: number };
   integrations: string[];
   on: Record<string, string>;
@@ -25,6 +28,8 @@ export const CONFIG_PATH = resolve(ROOT, "gtm.config.yaml");
 
 const DEFAULTS: Config = {
   port: 5005,
+  host: "127.0.0.1",
+  webhooks: { maxPerHour: 60 },
   claude: { concurrency: 2, timeoutMinutes: 10, maxTurns: 60 },
   integrations: [],
   on: {},
@@ -35,8 +40,11 @@ const DEFAULTS: Config = {
 export function parseConfig(text: string): Config {
   const raw = (parse(text) ?? {}) as Record<string, unknown>;
   const claude = asObject(raw.claude, "claude");
+  const webhooks = asObject(raw.webhooks, "webhooks");
   const cfg: Config = {
     port: Number(raw.port ?? DEFAULTS.port),
+    host: String(raw.host ?? DEFAULTS.host),
+    webhooks: { maxPerHour: Number(webhooks.max_per_hour ?? DEFAULTS.webhooks.maxPerHour) },
     claude: {
       concurrency: Number(claude.concurrency ?? DEFAULTS.claude.concurrency),
       timeoutMinutes: Number(claude.timeout_minutes ?? DEFAULTS.claude.timeoutMinutes),
@@ -61,6 +69,7 @@ function validate(cfg: Config): void {
   for (const [k, v] of Object.entries(cfg.claude)) {
     if (!Number.isFinite(v) || v <= 0) throw new Error(`claude.${k} must be a positive number`);
   }
+  if (!(cfg.webhooks.maxPerHour > 0)) throw new Error("webhooks.max_per_hour must be a positive number");
   const names = new Set(cfg.integrations);
   for (const event of Object.keys(cfg.on)) {
     const source = event.split(".")[0] ?? "";

@@ -6,9 +6,9 @@ credentials-file: /Users/you/.cloudflared/<tunnel-id>.json
 ingress:
   - hostname: webhooks.yourco.com
     path: ^/webhooks/
-    service: http://localhost:5005
+    service: http://127.0.0.1:5005
   - hostname: webhooks.yourco.com
     service: http_status:404
   - hostname: gtm.yourco.com
-    service: http://localhost:5005
+    service: http://127.0.0.1:5005
   - service: http_status:404

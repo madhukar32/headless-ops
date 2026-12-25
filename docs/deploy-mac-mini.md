@@ -4,24 +4,26 @@ Any always-on machine works: a Mac mini in the office, a small VPS, a home serve
 
 The shape:
 
-- The server listens on `localhost:5005`. No open ports.
+- The server listens on `127.0.0.1:5005`. No open ports.
 - A named Cloudflare Tunnel exposes two hostnames:
   - `webhooks.yourco.com` is public and only forwards `/webhooks/*`. Each integration verifies its own secret.
   - `gtm.yourco.com` is the dashboard and admin API, behind Cloudflare Access (email OTP for people, a service token for scripts).
 - launchd keeps the server and the tunnel alive and starts them at boot.
-- Updates happen without SSH: a deploy job pulls `main`, installs and restarts. The server posts a boot message to Slack with the commit SHA.
+- Updates happen without SSH: a deploy job verifies the newest signed release tag, installs and restarts. The server posts a boot message to Slack with the commit SHA.
 
 ## 1. Prepare the box
+
+Make a separate macOS user for this, a standard account and not an admin. Log in as that user for every step below that does not say `sudo`. Then a mistake here cannot reach your own files, SSH keys or browser.
 
 ```sh
 brew install node pnpm cloudflared
 npm install -g @anthropic-ai/claude-code
-git clone https://github.com/asteroidai/headless-ops ~/headless-ops
+git clone https://github.com/<you>/headless-ops ~/headless-ops   # your own copy. This box runs what it holds
 cd ~/headless-ops && pnpm install
-cp .env.example .env
+cp .env.example .env && chmod 600 .env
 ```
 
-Fill `.env`. Set `ADMIN_TOKEN` to a long random string. For Claude, use a long-lived token: run `claude setup-token` on any laptop and put the result in `CLAUDE_CODE_OAUTH_TOKEN`. A browser login on the box expires after a while and every job then fails with "OAuth session expired".
+Fill `.env`. Set `ADMIN_TOKEN` to the output of `openssl rand -hex 32`; the server does not start without it. For Claude, use a long-lived token: run `claude setup-token` on any laptop and put the result in `CLAUDE_CODE_OAUTH_TOKEN`. A browser login on the box expires after a while and every job then fails with "OAuth session expired".
 
 Check it runs: `pnpm start`, then `curl localhost:5005/healthz`. Stop it.
 
@@ -33,7 +35,7 @@ In Cloudflare Zero Trust: Networks, Tunnels, Create a tunnel. Name it `gtm`. Cop
 sudo cloudflared service install <TOKEN>
 ```
 
-Add two public hostnames to the tunnel, both to `http://localhost:5005`:
+Add two public hostnames to the tunnel, both to `http://127.0.0.1:5005`:
 
 | hostname | path | notes |
 |---|---|---|
@@ -75,14 +77,30 @@ The tunnel was installed as a system service in step 2 and needs no plist.
 
 ## 5. Update without SSH
 
-`deploy/deploy.sh` fetches `origin/main`, and when the SHA changed, pulls, installs, runs `pnpm typecheck`, and restarts the server service. `deploy/com.yourco.headless-ops.deploy.plist` runs it every five minutes.
+`deploy/deploy.sh` looks for the newest `v*` tag. When it is new, the script checks its signature, installs, runs `pnpm typecheck`, and restarts the server service. `deploy/com.yourco.headless-ops.deploy.plist` runs it every five minutes. Someone who can push to the repo still cannot run code on the box without your signing key.
+
+On the box, once, list who may sign (your SSH public key):
+
+```sh
+mkdir -p ~/.config/headless-ops
+echo "you@yourco.com $(cat your_key.pub)" > ~/.config/headless-ops/allowed_signers
+```
+
+On your laptop, to release a commit you reviewed:
+
+```sh
+git -c gpg.format=ssh -c user.signingkey=~/.ssh/id_ed25519.pub tag -s v0.2.0 -m v0.2.0
+git push origin v0.2.0
+```
+
+Then start the job on the box:
 
 ```sh
 sed "s|__HOME__|$HOME|g" deploy/com.yourco.headless-ops.deploy.plist > ~/Library/LaunchAgents/com.yourco.headless-ops.deploy.plist
 launchctl load -w ~/Library/LaunchAgents/com.yourco.headless-ops.deploy.plist
 ```
 
-So the loop is: merge to `main`, wait five minutes, watch Slack for "headless-ops booted at <sha>". No merge, no restart.
+So the loop is: merge, review, push a signed tag, wait five minutes, watch Slack for "headless-ops booted at <sha>". No signed tag, no restart.
 
 A restart marks any job that was running as `failed: interrupted by restart`. It does not re-run it. Fire the webhook again if you need it.
 
@@ -111,6 +129,8 @@ The server writes the token to `.env`, sets it on the running process, and answe
 | Job `failed: OAuth session expired` | Step 6. |
 | Job `failed: killed on timeout` | Raise `claude.timeout_minutes`, or make the skill do less. Read `data/jobs/<id>.log`. |
 | Writes fail with 401 or 403 | An API key in `.env` is missing or lacks scope. The job is still `done`; the `writes` list shows the error. |
+| Webhook returns 429 | More than `webhooks.max_per_hour` deliveries from one source. Raise it if the traffic is real. |
+| Deploy log says `refusing` | The tag is unsigned, signed by a key not in `allowed_signers`, or older than the running commit. |
 | Many jobs wait | `claude.concurrency` is low, or the subscription is rate-limited. `GET /healthz` shows the pool. |
 
 Everything the server knows is in `data/`: `jobs.json`, `jobs/<id>.log`, `drafts/`, `signals.jsonl`, `state/<pull>.json`. Back it up if you care about history.

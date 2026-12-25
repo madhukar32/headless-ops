@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { ROOT, env } from "./env.ts";
-import { claudeEnv, redact } from "./runner.ts";
+import { writePrivate } from "./persist.ts";
+import { redact } from "./redact.ts";
+import { claudeEnv, lockdownArgs } from "./runner.ts";
 
 const run = promisify(execFile);
 
@@ -11,7 +13,7 @@ const run = promisify(execFile);
 export async function authStatus(): Promise<{ mode: "oauth-token" | "api-key" | "cli-login"; ok: boolean; detail: string }> {
   const mode = env("CLAUDE_CODE_OAUTH_TOKEN") ? "oauth-token" : env("ANTHROPIC_API_KEY") ? "api-key" : "cli-login";
   try {
-    await run(env("CLAUDE_BIN") ?? "claude", ["-p", "Reply with the single word ok.", "--max-turns", "1"], { env: claudeEnv(), timeout: 60_000, encoding: "utf8" });
+    await run(env("CLAUDE_BIN") ?? "claude", ["-p", "Reply with the single word ok.", "--max-turns", "1", ...lockdownArgs()], { env: claudeEnv(), timeout: 60_000, encoding: "utf8" });
     return { mode, ok: true, detail: "claude answered" };
   } catch (err) {
     const e = err as { killed?: boolean; stderr?: string; stdout?: string; message?: string };
@@ -29,6 +31,6 @@ export function rotateToken(token: string): void {
   const next = /^CLAUDE_CODE_OAUTH_TOKEN=.*$/m.test(current)
     ? current.replace(/^CLAUDE_CODE_OAUTH_TOKEN=.*$/m, line)
     : `${current.trimEnd()}\n${line}\n`;
-  writeFileSync(path, next);
+  writePrivate(path, next);
   process.env.CLAUDE_CODE_OAUTH_TOKEN = token;
 }

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { isCollection, parseDocument, type Document } from "yaml";
+import { adminTokenProblem } from "./auth.ts";
 import { CONFIG_PATH, loadConfig } from "./config.ts";
 import { ROOT, env, loadEnv } from "./env.ts";
 import { INTEGRATIONS_DIR, listAvailable, loadIntegrations, missingEnv, notEnabledReason, readManifest } from "./integrations.ts";
@@ -12,7 +13,7 @@ const USAGE = `usage:
   gtm doctor                               check node, claude, .env, the config and its env vars
   gtm list                                 integrations: on, off, or disabled for missing env
   gtm add <integration>                    enable one in gtm.config.yaml, print its env vars
-  gtm tool <integration> <action> [json]   call an action (skills use this for reads)
+  gtm tool <integration> <action> [json]   call an action by hand
   gtm run <skill> [json]                   queue a skill run on the local server
   gtm pull <integration>                   run a pull now on the local server
   gtm webhook <source> [fixture]           replay a recorded fixture at the local server
@@ -141,7 +142,8 @@ async function webhook(source: string, fixture?: string): Promise<void> {
   const dir = resolve(INTEGRATIONS_DIR, source, "fixtures");
   const file = fixture ? `${fixture}.json` : readdirSync(dir).find((f) => f.endsWith(".json"));
   if (!file) throw new Error(`no fixtures in ${dir}`);
-  const rawBody = readFileSync(resolve(dir, file), "utf8");
+  // A nonce, or the server drops the second replay as a duplicate.
+  const rawBody = JSON.stringify({ ...JSON.parse(readFileSync(resolve(dir, file), "utf8")), _replay: Date.now() });
   const [i] = await loadIntegrations([source]);
   if (!i) throw new Error(`${notEnabledReason(source)}. Set it in .env first.`);
   const signed = i.sign?.(rawBody) ?? {};
@@ -172,7 +174,7 @@ async function post(path: string, body?: unknown): Promise<void> {
 }
 
 async function request(method: string, path: string, body?: string, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
-  const base = env("GTM_URL") ?? `http://localhost:${loadConfig().port}`;
+  const base = env("GTM_URL") ?? `http://127.0.0.1:${loadConfig().port}`;
   const res = await fetch(base + path, { method, body, headers: { "content-type": "application/json", ...headers } }).catch(() => {
     throw new Error(`server not reachable at ${base}. Start it with: pnpm dev`);
   });
@@ -217,8 +219,11 @@ async function doctor(): Promise<number> {
       if (!existsSync(resolve(ROOT, ".claude/skills", skill, "SKILL.md"))) bad(`${name} expects /${skill}, which is not in .claude/skills/`);
     }
   }
-  if (env("ADMIN_TOKEN")) ok("ADMIN_TOKEN set");
-  else console.log("--  ADMIN_TOKEN empty: fine on a laptop, set it before you open a tunnel");
+  const weak = adminTokenProblem();
+  if (weak) bad(weak);
+  else ok("ADMIN_TOKEN set");
+  if (cfg.host === "127.0.0.1") ok("listens on loopback only");
+  else console.log(`--  host is ${cfg.host}: other machines may reach the server`);
   console.log(problems ? `${problems} problem(s)` : "all good");
   return problems ? 1 : 0;
 }

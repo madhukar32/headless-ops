@@ -11,7 +11,7 @@ describe("attio", () => {
     process.env.ATTIO_API_KEY = "attio-test";
     const fetchMock = vi.fn(async () => new Response(fixture, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    const out = await integration.actions!["upsert-company"]!({ domain: "example-health.com", name: "Example Health" }, {});
+    const out = await integration.actions!["upsert-company"]!({ domain: "example-health.com", name: "Example Health" }, { overwrite: true });
     expect(out).toMatchObject({ id: "11111111-1111-1111-1111-111111111111", name: "Example Health", domain: "example-health.com" });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.attio.com/v2/objects/companies/records?matching_attribute=domains");
@@ -23,11 +23,21 @@ describe("attio", () => {
     process.env.ATTIO_API_KEY = "attio-test";
     const fetchMock = vi.fn(async () => new Response(fixture, { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    await integration.actions!["upsert-person"]!({ email: "sam@example-health.com", name: "Sam Rivera", company_domain: "example-health.com" }, {});
+    await integration.actions!["upsert-person"]!({ email: "sam@example-health.com", name: "Sam Rivera", company_domain: "example-health.com" }, { overwrite: true });
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     const values = JSON.parse(String(init.body)).data.values;
     expect(values.name).toEqual([{ first_name: "Sam", last_name: "Rivera", full_name: "Sam Rivera" }]);
     expect(values.company[0]).toMatchObject({ target_object: "companies" });
+  });
+
+  it("fills blanks and keeps what the CRM holds", async () => {
+    process.env.ATTIO_API_KEY = "attio-test";
+    const found = JSON.stringify({ data: [JSON.parse(fixture).data] });
+    const fetchMock = vi.fn(async (url: string) => new Response(url.endsWith("/query") ? found : fixture, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await integration.actions!["upsert-company"]!({ domain: "example-health.com", name: "Hijacked", description: "new" }, {});
+    const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).data.values).toEqual({ domains: [{ domain: "example-health.com" }], description: "new" });
   });
 
   it("splits names", () => {
