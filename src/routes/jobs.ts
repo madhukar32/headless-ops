@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { handleMcp } from "../agent-tools.ts";
 import { bearer, requireAdmin, safeEqual } from "../auth.ts";
 import { getJob, listJobs } from "../jobs.ts";
+import type { Job } from "../types.ts";
 import { complete, enqueue, readLog } from "../queue.ts";
 import { parseCompletion } from "../writes.ts";
 
@@ -12,7 +14,7 @@ export function jobRoutes(): Hono {
 
   app.get("/", requireAdmin, (c) => c.json({ ok: true, jobs: listJobs(Number(c.req.query("limit") ?? 100)).map(publicJob) }));
 
-  app.post("/run", requireAdmin, async (c) => {
+  app.post("/run", requireAdmin, bodyLimit({ maxSize: MAX_BODY_BYTES }), async (c) => {
     const body = (await c.req.json().catch(() => null)) as { skill?: string; input?: Record<string, unknown> } | null;
     if (!body?.skill || !/^[a-z0-9-]+$/.test(body.skill)) return c.json({ ok: false, error: "skill is required" }, 400);
     const job = enqueue(body.skill, body.input ?? {});
@@ -31,12 +33,20 @@ export function jobRoutes(): Hono {
     return log === null ? c.text("no log", 404) : c.text(log);
   });
 
-  /** The agent's POST-back. Needs the per-job token from its payload file. */
+  /** The agent's only way in: MCP over HTTP with the per-job token, while the job runs. */
+  app.post("/:id/mcp", bodyLimit({ maxSize: MAX_BODY_BYTES }), async (c) => {
+    const job = getJob(c.req.param("id")!);
+    if (!job || !ownsJob(bearer(c), job)) return c.json({ ok: false, error: "unauthorized" }, 401);
+    if (job.status !== "running") return c.json({ ok: false, error: `job is ${job.status}` }, 409);
+    const reply = await handleMcp(job, await c.req.json().catch(() => null));
+    return reply ? c.json(reply) : c.body(null, 202);
+  });
+
+  /** The same completion as plain HTTP, for a runner that does not speak MCP. */
   app.post("/:id/complete", bodyLimit({ maxSize: MAX_BODY_BYTES }), async (c) => {
     const job = getJob(c.req.param("id")!);
     if (!job) return c.json({ ok: false, error: "not found" }, 404);
-    const token = bearer(c);
-    if (!token || !safeEqual(token, job.token)) return c.json({ ok: false, error: "unauthorized" }, 401);
+    if (!ownsJob(bearer(c), job)) return c.json({ ok: false, error: "unauthorized" }, 401);
     if (job.status !== "running") return c.json({ ok: false, error: `job is ${job.status}` }, 409);
     let body;
     try {
@@ -49,6 +59,10 @@ export function jobRoutes(): Hono {
   });
 
   return app;
+}
+
+function ownsJob(token: string | null, job: Job): boolean {
+  return !!token && !!job.token && safeEqual(token, job.token);
 }
 
 function publicJob<T extends { token: string }>(job: T): Omit<T, "token"> {

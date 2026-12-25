@@ -31,7 +31,7 @@ export interface Job {
   /** Free-form input the skill reads from its payload file. */
   input: Record<string, unknown>;
   signal?: Signal;
-  /** Bearer the agent must send to POST /jobs/:id/complete. */
+  /** Bearer the agent sends to /jobs/:id/mcp. In memory only. */
   token: string;
   summary?: string;
   error?: string;
@@ -118,8 +118,10 @@ export interface Integration {
   sign?: (rawBody: string) => { headers?: Record<string, string>; query?: Record<string, string> };
   /** Pull: fetch what is new since the last run and return it as signals. */
   pull?: (ctx: PullContext) => Promise<Signal[]>;
-  /** Tool or write: callable from skills (`gtm tool`) and from a completion. */
+  /** Tool: an agent may call each one. Write: a completion may call each one. */
   actions?: Record<string, Action>;
+  /** Write: the actions that only read. An agent may call these directly. */
+  reads?: string[];
 }
 
 export interface LoadedIntegration extends Integration {

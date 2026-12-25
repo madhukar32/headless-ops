@@ -1,16 +1,18 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { DATA_DIR } from "./env.ts";
-import { readJson, writeJson } from "./persist.ts";
+import { privateDir, readJson, writeJson } from "./persist.ts";
 import type { Job, Signal } from "./types.ts";
 
 const FILE = resolve(DATA_DIR, "jobs.json");
 export const KEEP = 500;
 
-let jobs: Job[] = readJson<Job[]>(FILE, []);
+// Tokens are not saved, so a job from an earlier process has none.
+let jobs: Job[] = readJson<Job[]>(FILE, []).map((j) => ({ ...j, token: "" }));
 
 /** A restart orphans whatever was in flight. Say so instead of re-running it. */
 export function recoverJobs(): number {
+  privateDir(DATA_DIR);
   let n = 0;
   for (const j of jobs) {
     if (j.status === "queued" || j.status === "running") {
@@ -60,8 +62,9 @@ export function jobLogPath(id: string): string {
   return resolve(DATA_DIR, "jobs", `${id}.log`);
 }
 
-export function jobPayloadPath(id: string): string {
-  return resolve(DATA_DIR, "jobs", `${id}.json`);
+/** Holds the job token while the run lasts. */
+export function jobMcpPath(id: string): string {
+  return resolve(DATA_DIR, "jobs", `${id}.mcp.json`);
 }
 
 /** Tests only. */
@@ -79,5 +82,5 @@ function trim(): void {
 }
 
 function save(): void {
-  writeJson(FILE, jobs);
+  writeJson(FILE, jobs.map(({ token: _token, ...j }) => j));
 }

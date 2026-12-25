@@ -1,6 +1,10 @@
 import { saveDraft } from "./drafts.ts";
 import { getIntegration, notEnabledReason } from "./integrations.ts";
+import { redact } from "./redact.ts";
 import type { Completion, Settings, WriteRequest, WriteResult } from "./types.ts";
+
+export const MAX_WRITES = 10;
+export const MAX_DRAFTS = 5;
 
 let settings: Record<string, Settings> = {};
 
@@ -27,7 +31,7 @@ export async function applyWrites(writes: WriteRequest[]): Promise<WriteResult[]
       if (kind !== "write") throw new Error(`"${w.integration}" is a ${kind} integration, not a write`);
       results.push({ ...w, ok: true, result: await runAction(w.integration, w.action, w.input ?? {}) });
     } catch (err) {
-      results.push({ ...w, ok: false, error: err instanceof Error ? err.message : String(err) });
+      results.push({ ...w, ok: false, error: redact(err instanceof Error ? err.message : String(err)) });
       console.warn(`[write ${w.integration}.${w.action}] failed: ${results.at(-1)!.error}`);
     }
   }
@@ -46,6 +50,8 @@ export function parseCompletion(body: unknown): Completion {
   if (typeof b.summary !== "string" || !b.summary.trim()) throw new Error("summary is required");
   if (b.writes !== undefined && !Array.isArray(b.writes)) throw new Error("writes must be a list");
   if (b.drafts !== undefined && !Array.isArray(b.drafts)) throw new Error("drafts must be a list");
+  if (Array.isArray(b.writes) && b.writes.length > MAX_WRITES) throw new Error(`at most ${MAX_WRITES} writes`);
+  if (Array.isArray(b.drafts) && b.drafts.length > MAX_DRAFTS) throw new Error(`at most ${MAX_DRAFTS} drafts`);
   for (const w of (b.writes ?? []) as unknown[]) {
     const o = w as Record<string, unknown>;
     if (typeof o?.integration !== "string" || typeof o?.action !== "string") throw new Error("each write needs integration and action");

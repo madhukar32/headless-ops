@@ -1,5 +1,6 @@
 import { serve } from "@hono/node-server";
 import { execSync } from "node:child_process";
+import { adminTokenProblem } from "./auth.ts";
 import { loadConfig } from "./config.ts";
 import { loadEnv } from "./env.ts";
 import { loadIntegrations } from "./integrations.ts";
@@ -12,12 +13,16 @@ import { createApp } from "./server.ts";
 import { configureWrites, runAction } from "./writes.ts";
 
 loadEnv();
+const problem = adminTokenProblem();
+if (problem) {
+  console.error(`not starting: ${problem}`);
+  process.exit(1);
+}
 const cfg = loadConfig();
 configureQueue(cfg);
 configureWrites(cfg.settings);
 
 const integrations = await loadIntegrations(cfg.integrations);
-if (!process.env.ADMIN_TOKEN) console.warn("ADMIN_TOKEN is empty: the dashboard and admin routes are open to anyone who reaches the port. Set it before you open a tunnel.");
 
 const interrupted = recoverJobs();
 if (interrupted) console.log(`marked ${interrupted} interrupted job(s) failed`);
@@ -26,8 +31,8 @@ startCron(cfg.schedules, (name) => {
   runSchedule(cfg, name).catch((err) => console.error(`[schedule ${name}] ${err instanceof Error ? err.message : err}`));
 });
 
-serve({ fetch: createApp(cfg).fetch, port: cfg.port }, () => {
-  console.log(`headless-ops on http://localhost:${cfg.port} (${integrations.length} integrations, ${cfg.schedules.length} schedules)`);
+serve({ fetch: createApp(cfg).fetch, hostname: cfg.host, port: cfg.port }, () => {
+  console.log(`headless-ops on http://${cfg.host}:${cfg.port} (${integrations.length} integrations, ${cfg.schedules.length} schedules)`);
   void bootMessage();
 });
 

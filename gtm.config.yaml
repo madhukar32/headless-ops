@@ -1,5 +1,9 @@
 # headless-ops config. Nothing runs unless it is listed here.
 port: 5005
+host: 127.0.0.1       # loopback only. A tunnel on this box still reaches it.
+
+webhooks:
+  max_per_hour: 60    # per source, after verification. Each one can start a claude run
 
 claude:
   concurrency: 2       # headless claude runs at once

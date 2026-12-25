@@ -18,11 +18,11 @@ gtm.config.yaml   what is enabled, event -> skill routes, schedules, settings
 
 ## How a pnpm gtm doctor|list|add|tool|run|pull|webhook|jobs works
 
-1. `POST /pnpm gtm doctor|list|add|tool|run|pull|webhook|jobss/:source` or a cron tick produces `Signal[]` (see `src/types.ts`).
-2. `config.on[event]` names a skill. `enqueue()` creates a Job and writes `data/jobs/<id>.json`.
-3. `pnpm gtm doctor|list|add|tool|run|pull|webhook|jobsner.ts` spawns `claude -p "/<skill> data/jobs/<id>.json"` under a concurrency cap and timeout.
-4. The skill works, then POSTs `{ summary, writes?, drafts? }` to `completeUrl` with the job `token`.
-5. The server pnpm gtm doctor|list|add|tool|run|pull|webhook|jobss `writes` through enabled write integrations and stores `drafts` for a human.
+1. `POST /webhooks/:source` or a cron tick produces `Signal[]` (see `src/types.ts`).
+2. `config.on[event]` names a skill. `enqueue()` creates a Job.
+3. `runner.ts` spawns `claude -p "/<skill> <jobId>"` under a concurrency cap and timeout, with no shell, files or keys.
+4. The skill works through the MCP tools in `src/agent-tools.ts` (`/jobs/:id/mcp`, per-job token), then calls `complete` with `{ summary, writes?, drafts? }`.
+5. The server runs `writes` through enabled write integrations and stores `drafts` for a human.
 
 A pnpm gtm doctor|list|add|tool|run|pull|webhook|jobs that exits without posting is still `done`; its final text becomes the summary.
 
@@ -31,6 +31,7 @@ A pnpm gtm doctor|list|add|tool|run|pull|webhook|jobs that exits without posting
 - TypeScript, Node 20+, pnpm, Hono, vitest. Few dependencies. Small files, one job each.
 - Comments only where they pnpm gtm doctor|list|add|tool|run|pull|webhook|jobs something. No ticket numbers.
 - Writes to the outside world go through integration actions, never from skills directly. Headless pnpm gtm doctor|list|add|tool|run|pull|webhook|jobss have no MCP OAuth session; adapters use API keys.
+- Outsiders write what the agent reads. Never give a headless run a shell, file access, web fetch or a key. New reach goes in `src/agent-tools.ts` as a narrow tool.
 - Nothing sends email. `draft-first-email` produces a draft; a person sends it.
 - Every pnpm gtm doctor|list|add|tool|run|pull|webhook|jobs verifies. Fail closed when a secret is unset.
 - Event names are `<source>.<thing>.<verb>`.
