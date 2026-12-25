@@ -7,6 +7,7 @@ import { adminTokenProblem } from "./auth.ts";
 import { CONFIG_PATH, loadConfig } from "./config.ts";
 import { ROOT, env, loadEnv } from "./env.ts";
 import { INTEGRATIONS_DIR, listAvailable, loadIntegrations, missingEnv, notEnabledReason, readManifest } from "./integrations.ts";
+import { OUTBOUND_USAGE, outbound } from "./outbound/cli.ts";
 import { configureWrites, runAction } from "./writes.ts";
 
 const USAGE = `usage:
@@ -17,7 +18,8 @@ const USAGE = `usage:
   gtm run <skill> [json]                   queue a skill run on the local server
   gtm pull <integration>                   run a pull now on the local server
   gtm webhook <source> [fixture]           replay a recorded fixture at the local server
-  gtm jobs [n]                             the last n jobs on the local server (default 20)`;
+  gtm jobs [n]                             the last n jobs on the local server (default 20)
+${OUTBOUND_USAGE}`;
 
 loadEnv();
 const [cmd, ...args] = process.argv.slice(2);
@@ -43,6 +45,9 @@ try {
       break;
     case "webhook":
       await webhook(need(args[0], "source"), args[1]);
+      break;
+    case "outbound":
+      await outbound(args);
       break;
     case "jobs":
       await jobs(Number(args[0] ?? 20));

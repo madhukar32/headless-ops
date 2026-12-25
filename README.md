@@ -100,6 +100,28 @@ A skill calls `get_job`, does its work, and calls `complete`:
 
 The server applies the writes and keeps the drafts. Skills read through the `lookup` tool. By hand, use `pnpm gtm tool <integration> <action> '<json>'`.
 
+## Outbound
+
+The engine can also go out and find people. That part lives in `src/outbound/` and is strict by design:
+
+- **Gatekeeper.** Before any send it asks the CRM whether the company is already somebody's: contacted in the last 90 days, a customer, an open deal, or a deal lost in the last year. It matches on contact email and company domain. Any doubt, or a CRM it cannot reach, is a no.
+- **Sender.** The only code path a message leaves by. It checks the kill switches, the approval, the gatekeeper and the caps, in that order. No agent can call it.
+- **Kill switches.** Global, per company, per contact: `pnpm gtm outbound stop company acme.com "partner"`.
+- **Caps.** Per mailbox, per LinkedIn account, per sending domain across every sender, and people per company.
+- **Dry run.** On unless `outbound/config.yaml` says `dry_run: false`. Every check runs; the message is written to `data/outbound/dry-run.jsonl` instead of sent.
+- **Sender profiles.** One file per leader in `outbound/senders/`. Nothing about a sender is in code.
+
+```sh
+cp outbound/config.example.yaml outbound/config.yaml
+cp outbound/senders/example.yaml outbound/senders/<you>.yaml
+pnpm gtm add hubspot            # then set HUBSPOT_TOKEN
+pnpm gtm outbound mirror        # copy what the gatekeeper needs; run nightly
+pnpm gtm outbound check acme.com
+pnpm gtm outbound status
+```
+
+Scouts, templates, the email and LinkedIn channels and the reply handler are not built yet.
+
 ## ICP cards
 
 `icp/*.md` holds one card per segment: TOML frontmatter for the machine (fit, titles, sender) and prose for Claude (pitch, proof, signals, disqualifiers). Skills read every card to judge fit and to draft. Start from `icp/example.md`.

@@ -1,0 +1,18 @@
+# Outbound engine. Copy to outbound/config.yaml (git-ignored) and edit.
+
+# true: every check runs, nothing is sent. Only an explicit `false` goes live.
+dry_run: true
+
+# The integration that answers "is this company already somebody's?".
+crm: hubspot
+
+rules:
+  quiet_days: 90             # a company someone reached in this many days is off limits
+  lost_days: 365             # so is one that lost a deal in this many days
+  mirror_max_age_hours: 24   # refuse to send on a CRM copy older than this
+
+# Hard daily email limit per sending domain, across every sender.
+domain_caps:
+  yourco.com: 40
+
+max_people_per_company: 2

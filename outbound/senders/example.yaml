@@ -1,0 +1,18 @@
+# One file per leader the engine sends as. Copy to outbound/senders/<id>.yaml (git-ignored).
+id: dana
+name: Dana Lee
+title: Head of Solutions Engineering
+company: YourCo
+signature: |
+  Dana Lee
+  Head of Solutions Engineering, YourCo
+
+mailboxes:
+  - { address: dana@yourco.com, daily_cap: 20 }
+  - { address: dana@yourco-mail.com, daily_cap: 30 }
+
+linkedin: { account: dana-lee, daily_cap: 15 }
+x: { handle: danalee }
+
+icp: [example]              # cards in icp/ this sender prospects for
+notify: { slack_channel: "#outbound-dana" }

@@ -1,0 +1,7 @@
+{
+  "name": "hubspot",
+  "kind": "tool",
+  "description": "HubSpot CRM, read only: the companies, deals and contacts the outbound gatekeeper checks before any send.",
+  "env": [{ "name": "HUBSPOT_TOKEN", "required": true, "about": "HubSpot -> Settings -> Integrations -> Private Apps. Scopes: crm.objects.companies.read, crm.objects.contacts.read, crm.objects.deals.read." }],
+  "skills": []
+}

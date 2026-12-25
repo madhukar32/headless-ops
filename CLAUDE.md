@@ -10,6 +10,8 @@ A human approves anything that goes to a prospect.
 src/              core (~1k lines): config, queue, pnpm gtm doctor|list|add|tool|run|pull|webhook|jobsner, signals, cron, routes, cli
 integrations/     opt-in shop: <name>/{manifest.json,index.ts,fixtures/,*.test.ts}
 .claude/skills/   the skills Claude pnpm gtm doctor|list|add|tool|run|pull|webhook|jobss: research-company, pre-demo-brief, draft-first-email, daily-digest, setup, new-integration
+src/outbound/     outbound: gatekeeper (CRM check), sender (the only send path), stops, caps, ledger, sender profiles
+outbound/         outbound config and one sender profile per leader. Real files are git-ignored; examples are tracked
 icp/              ICP cards: TOML frontmatter + prose. Skills read them for fit and pitch
 docs/, deploy/    production setup (Cloudflare Tunnel, launchd)
 data/             pnpm gtm doctor|list|add|tool|run|pull|webhook|jobstime state (git-ignored): jobs, logs, drafts, signals.jsonl
@@ -32,6 +34,7 @@ A pnpm gtm doctor|list|add|tool|run|pull|webhook|jobs that exits without posting
 - Comments only where they pnpm gtm doctor|list|add|tool|run|pull|webhook|jobs something. No ticket numbers.
 - Writes to the outside world go through integration actions, never from skills directly. Headless pnpm gtm doctor|list|add|tool|run|pull|webhook|jobss have no MCP OAuth session; adapters use API keys.
 - Outsiders write what the agent reads. Never give a headless run a shell, file access, web fetch or a key. New reach goes in `src/agent-tools.ts` as a narrow tool.
+- Outbound messages leave only through `send()` in `src/outbound/send.ts`. Never give an agent a send tool, and never weaken the gatekeeper to make a test pass.
 - Nothing sends email. `draft-first-email` produces a draft; a person sends it.
 - Every pnpm gtm doctor|list|add|tool|run|pull|webhook|jobs verifies. Fail closed when a secret is unset.
 - Event names are `<source>.<thing>.<verb>`.

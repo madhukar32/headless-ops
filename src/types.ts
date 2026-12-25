@@ -1,3 +1,5 @@
+import type { Crm } from "./outbound/types.ts";
+
 /** One normalised event from any source. The config maps `event` to a skill. */
 export interface Signal {
   id: string;
@@ -122,6 +124,8 @@ export interface Integration {
   actions?: Record<string, Action>;
   /** Write: the actions that only read. An agent may call these directly. */
   reads?: string[];
+  /** CRM: what the outbound gatekeeper checks before a send. */
+  crm?: Crm;
 }
 
 export interface LoadedIntegration extends Integration {

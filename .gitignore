@@ -4,3 +4,9 @@ data/
 .test-data/
 *.log
 .DS_Store
+
+# Outbound: real config, senders and unverified ICP drafts name people and strategy. Only the examples are tracked.
+outbound/config.yaml
+outbound/senders/*
+!outbound/senders/example.yaml
+outbound/icp-drafts/

@@ -1,0 +1,6 @@
+{
+  "results": [
+    { "id": "101", "properties": { "domain": "https://www.Example-Health.com/", "lifecyclestage": "opportunity", "notes_last_contacted": "2026-12-01T10:00:00Z" } },
+    { "id": "102", "properties": { "domain": null, "lifecyclestage": "lead", "notes_last_contacted": null } }
+  ]
+}
